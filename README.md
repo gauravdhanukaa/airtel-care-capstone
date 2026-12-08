@@ -1,5 +1,5 @@
 # Airtel Care and Retention Desk
-Part A
+
 ## Part A — Data ingestion, auditing, and cleaning
 
 Part A prepares the subscriber, support-ticket, and monthly-usage data for later
@@ -169,3 +169,237 @@ python part_a_clean.py
 `part_a_clean.py` writes the cleaned tables and reports listed above. The
 ticket API is mocked, so this workflow does not require credentials or an
 external service.
+
+## Part B — Relational database and SQL analysis
+
+### B-1 — Database schema and SQL query results
+
+#### Database setup and loading
+
+`schema.sql` defines the SQLite tables `plans`, `subscribers`, `agents`,
+`tickets`, and `monthly_usage`. Primary and foreign keys enforce relationships
+between plans and subscribers, subscribers and tickets, agents and tickets,
+and subscribers and monthly usage. The schema also enforces unique plan names
+and subscriber phone numbers, stores `autopay` as `0`/`1`, and defines the
+`country` (`India`) and `support_calls_30d` (`0`) defaults.
+
+Run the first Part B step after Part A has produced its cleaned data:
+
+```powershell
+python build_db.py
+```
+
+The script rebuilds `data/care.db`, loads the plans, agents, and Part A clean
+CSV files, then writes row counts to `outputs/db_counts.csv`. It also runs
+five invalid-insert checks and one successful defaults check. Each test is
+rolled back so it does not change the loaded data; results are written to
+`outputs/constraint_tests.csv`.
+
+| Table | Rows loaded |
+|---|---:|
+| plans | 8 |
+| subscribers | 2,388 |
+| agents | 30 |
+| tickets | 3,568 |
+| monthly_usage | 14,328 |
+
+All six constraint/default checks passed, and SQLite's foreign-key check
+reported no violations.
+
+#### Query q01_filter
+
+`queries.sql` currently includes `q01_filter`: it selects Delhi or Pune
+subscribers with monthly charges from INR 600 to INR 900 inclusive and names
+starting with A. Results are ordered by charges descending, then subscriber
+ID ascending, and rows 6–15 are returned. The full filter matches 31
+subscribers; the saved result contains 10 rows and the four required columns
+in the specified order.
+
+#### Query q02_plan_summary
+
+`q02_plan_summary` joins plans to subscribers and groups by plan. It reports
+the subscriber count, average monthly charges, and churn rate as a percentage;
+the average and percentage are rounded to two decimal places. The `INNER JOIN`
+excludes plans without subscribers. The query returns seven plans and
+covers all 2,388 clean subscribers. Its results in
+`outputs/sql_q02_plan_summary.csv` were independently checked against pandas.
+
+| Plan | Subscribers | Average charges (INR) | Churn rate (%) |
+|---|---:|---:|---:|
+| P01 | 539 | 360.50 | 6.49 |
+| P02 | 464 | 539.67 | 9.70 |
+| P03 | 396 | 660.87 | 14.14 |
+| P04 | 190 | 1,060.58 | 24.21 |
+| P05 | 371 | 564.63 | 8.36 |
+| P06 | 263 | 858.89 | 20.91 |
+| P07 | 165 | 1,254.15 | 38.18 |
+
+#### Query q03_plan_leftjoin
+
+`q03_plan_leftjoin` starts from all plans and uses a `LEFT JOIN` to include
+plans without subscribers. It counts `subscriber_id` rather than joined rows,
+so the unused plan `P08` is present with a count of zero. The query returns
+all eight plans, and the subscriber counts sum to 2,388. Its saved output is
+`outputs/sql_q03_plan_leftjoin.csv`.
+
+| Plan | Subscribers |
+|---|---:|
+| P01 | 539 |
+| P02 | 464 |
+| P03 | 396 |
+| P04 | 190 |
+| P05 | 371 |
+| P06 | 263 |
+| P07 | 165 |
+| P08 | 0 |
+
+#### Query q04_idle_agents
+
+`q04_idle_agents` left-joins agents to tickets and filters for rows with no
+ticket ID. It returns the idle agent **A30, Anita Gupta**, in
+`outputs/sql_q04_idle_agents.csv`.
+
+#### Query q05_set_operations
+
+`q05_set_operations` first selects distinct subscriber IDs for billing and
+router tickets, then reports four set-operation counts in one row:
+
+| Output | Count |
+|---|---:|
+| `n_union_all` | 1,501 |
+| `n_union` | 1,261 |
+| `n_intersect` | 240 |
+| `n_billing_only` | 642 |
+
+The result in `outputs/sql_q05_set_operations.csv` was checked against Python
+set union, intersection, and difference calculations.
+
+#### Query q06_slow_billing_subscribers
+
+`q06_slow_billing_subscribers` uses two chained CTEs to calculate each
+subscriber's average and count of closed billing tickets, then keeps
+subscriber averages above the overall closed-billing-ticket average using a
+scalar subquery. It returns the five highest averages, with subscriber ID as
+the tie-breaker. The overall average is 21.3026 hours; the top-five output is
+saved to `outputs/sql_q06_slow_billing_subscribers.csv` and was checked
+against pandas.
+
+| Subscriber | Closed billing tickets | Average resolution (hours) |
+|---|---:|---:|
+| S1210 | 1 | 78.4 |
+| S1218 | 1 | 74.9 |
+| S0353 | 1 | 71.7 |
+| S1290 | 1 | 68.7 |
+| S1770 | 1 | 63.0 |
+
+#### Query q07_top_per_city
+
+`q07_top_per_city` uses window functions partitioned by city to return each
+city's three highest-charge subscribers and the city-wide average charge.
+`ROW_NUMBER` breaks charge ties by subscriber ID; `RANK` and `DENSE_RANK`
+preserve tied charges. The query returns 24 rows across eight cities, and its
+ranking and average values were independently checked against pandas. Results
+are saved to `outputs/sql_q07_top_per_city.csv`.
+
+#### Query q08_usage_trend
+
+`q08_usage_trend` uses `LAG` to retrieve each subscriber's September usage and
+an `AVG` window with `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` for the
+three-row average ending in October. It returns October usage, September
+usage, percent change, and the moving average for all 2,388 subscribers.
+Only percent change and the three-month average are rounded to two decimal
+places in SQL; the October and September usage values remain unrounded. The
+output in `outputs/sql_q08_usage_trend.csv` was checked against a
+subscriber-by-subscriber pandas calculation, allowing up to 0.01 for
+cross-engine rounding differences.
+
+#### B-1 result snapshot
+
+The generated SQL result files contain the full answer for each query. The
+key measured outcomes are:
+
+| Query | Result |
+|---|---|
+| q01_filter | 31 matches before paging; 10 rows returned (rows 6–15) |
+| q02_plan_summary | 7 used plans; 2,388 subscribers in total |
+| q03_plan_leftjoin | All 8 plans retained; unused P08 has 0 subscribers |
+| q04_idle_agents | A30, Anita Gupta |
+| q05_set_operations | UNION ALL 1,501; UNION 1,261; INTERSECT 240; billing-only 642 |
+| q06_slow_billing_subscribers | S1210, S1218, S0353, S1290, S1770; overall closed-billing average 21.3026 hours |
+| q07_top_per_city | 24 rows: the top 3 subscribers in each of 8 cities |
+| q08_usage_trend | 2,388 rows, one per subscriber; e.g. S0001: Oct 28.1 GB, Sep 21.8 GB, change 28.90%, 3-month average 24.60 GB |
+
+Per-plan averages and churn rates, each q06 subscriber's ticket count and
+average, and all other row-level results are preserved in the corresponding
+`outputs/sql_<query_name>.csv` files.
+
+### B-2 — Feature table, reconciliation, and engine comparison
+
+#### Query q09_features
+
+`q09_features` builds the specified 15-column, one-row-per-subscriber feature
+table with three CTEs, window functions, a plan `INNER JOIN`, and two ticket
+`LEFT JOIN`s. Its 90-day ticket window is anchored to the latest ticket date
+in the dataset for reproducibility: the latest ticket is dated 2026-10-30,
+so the cutoff is 2026-08-01. All 3,568 cleaned tickets fall in that window.
+Ticket counts and high-priority counts remain `NULL` when no matching tickets
+exist; the average is over closed tickets only. There are 623 subscribers
+with no recent tickets. The usage features come from the October window calculations.
+The query orders rows by subscriber ID and rounds only
+`avg_resolution_hours`, `usage_change_pct`, and `usage_3m_avg_gb` to two
+decimal places.
+
+The 2,388-row query result is saved as `outputs/sql_q09_features.csv` and
+copied byte-for-byte to `outputs/subscriber_features.csv` for Part D. The
+query output was checked against pandas, including null behavior, ticket
+aggregates, and column order.
+
+Example feature values for S0001: mobile plan, 3 recent tickets, 22.60-hour
+average resolution, no high-priority-ticket count, 28.90% usage change,
+24.60 GB three-month average, and not churned.
+
+#### Reconciliation and rerunning Part B
+
+Run Part B from the repository root, after Part A has generated the cleaned
+tables:
+
+```powershell
+python build_db.py
+python run_queries.py
+python part_b_reconcile.py
+```
+
+`part_b_reconcile.py` writes the unpaged q01 results to
+`outputs/sql_q01_unpaged.csv`, reconciles q02, q03, q05, q07, and q08 against
+pandas, and compares q07 between SQLite and DuckDB. Numeric values are
+accepted when their absolute difference is at most `0.01 + 1e-9` to account
+for cross-engine rounding differences. The script also regenerates
+`outputs/subscriber_features.csv` from the q09 result and records timing for
+20 q07 runs on each SQL engine.
+
+Verified Part B results:
+
+- The unpaged q01 filter returns **31 rows**; its paged result returns the
+  specified 10 rows.
+- All **six** pandas/engine reconciliation checks passed.
+- q08's maximum observed rounding difference was approximately **0.01**,
+  within tolerance.
+- In this run, q07 averaged **12.21 ms** in SQLite and **9.13 ms** in DuckDB;
+  timings vary with the machine and runtime conditions.
+
+The reconciliation results and timings are stored in
+`outputs/reconciliation.csv` and `outputs/engine_timing.csv`.
+
+| Comparison | Rows | Maximum absolute difference | Result |
+|---|---:|---:|---|
+| q02 SQLite vs pandas | 7 | 0.00 | Pass |
+| q03 SQLite vs pandas | 8 | 0.00 | Pass |
+| q05 SQLite vs pandas | 1 | 0.00 | Pass |
+| q07 SQLite vs pandas | 24 | 0.00 | Pass |
+| q08 SQLite vs pandas | 2,388 | 0.010000000000001563 | Pass (within tolerance) |
+| q07 SQLite vs DuckDB | 24 | 0.00 | Pass |
+
+The feature-table deliverable is **2,388 rows × 15 columns**, uniquely keyed
+and sorted by `subscriber_id`. The two ticket counts remain NULL when no
+matching ticket exists; this preserves the Part D cleaning decision instead
+of silently replacing missing values in Part B.

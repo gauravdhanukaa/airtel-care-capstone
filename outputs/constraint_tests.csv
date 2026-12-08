@@ -1,0 +1,7 @@
+test_name,expected,actual,passed
+plan_name_not_null,IntegrityError containing NOT NULL constraint failed: plans.plan_name,rejected: NOT NULL constraint failed: plans.plan_name,True
+plan_name_unique,IntegrityError containing UNIQUE constraint failed: plans.plan_name,rejected: UNIQUE constraint failed: plans.plan_name,True
+subscriber_phone_unique,IntegrityError containing UNIQUE constraint failed: subscribers.phone,rejected: UNIQUE constraint failed: subscribers.phone,True
+subscriber_plan_foreign_key,IntegrityError containing FOREIGN KEY constraint failed,rejected: FOREIGN KEY constraint failed,True
+subscriber_autopay_check,IntegrityError containing CHECK constraint failed,"rejected: CHECK constraint failed: autopay IN (0, 1)",True
+defaults_country_and_support_calls,successful insert with support_calls_30d=0 and country=India,inserted: support_calls_30d=0; country=India,True

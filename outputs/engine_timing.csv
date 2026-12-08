@@ -1,0 +1,3 @@
+query_name,engine,iterations,total_seconds,mean_milliseconds
+q07_top_per_city,sqlite,20,0.2441572998650372,12.20786499325186
+q07_top_per_city,duckdb,20,0.1825047000311315,9.125235001556575
