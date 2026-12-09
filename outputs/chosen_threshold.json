@@ -1,0 +1,8 @@
+{
+  "threshold": 0.3,
+  "net_value_inr": 27160.0,
+  "f1_optimal_threshold": 0.25,
+  "net_value_at_f1_optimal_inr": 26700.0,
+  "doubled_contact_cost_threshold": 0.7,
+  "net_value_at_doubled_contact_cost_inr": 8880.0
+}

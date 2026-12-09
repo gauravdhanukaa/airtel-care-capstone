@@ -532,3 +532,110 @@ stricter k=3.0 rule sends 126 fewer tickets than k=1.5 and may miss moderately
 slow cases. No observations fall below the IQR lower fences. The z-score rule
 flags 64 tickets, but its mean-and-standard-deviation basis is less robust to
 the long right tail.
+
+## Part D — Churn modeling and retention decisions
+
+Run Part D after `outputs/subscriber_features.csv` has been produced:
+
+```powershell
+python part_d_model.py
+```
+
+The script preserves the feature-file row order, imputes missing ticket counts
+with zero, one-hot encodes `line` and `contract` with the first category
+dropped, and creates a stratified 80/20 split using seed 42. The imputer and
+scaler are fitted within each training pipeline. The reports and subscriber
+scores below are written under `outputs/`.
+
+### D-1 — Split, baseline, and leakage
+
+The split contains **1,910 training rows** and **478 test rows**, with **265**
+and **66** churners respectively. Predicting no churn for everyone gives
+**86.19% accuracy** but **0% recall**, illustrating why accuracy alone is
+misleading for this imbalanced target.
+
+The direction-free single-feature AUC scan flags both post-outcome fields:
+`retention_offer_declined` has AUC **0.923**, and non-empty
+`cancellation_reason` has AUC **1.000**. The nine candidate predictors are all
+below the 0.90 flag threshold (the largest numeric AUC is usage change at
+0.723). The scan covers nine numeric predictors and the two leakage fields;
+the categorical `line` and `contract` features are not part of this
+single-feature AUC scan. Adding the two leakage fields raises test AUC from
+**0.860** to **1.000**; this is not a valid deployable improvement, so both
+fields are excluded from the predictor set. The largest absolute logistic
+coefficient rises from **0.940** in the clean model to **3.645** with leakage
+features, while the median absolute value of the remaining coefficients falls
+from **0.411** to **0.171**.
+
+### D-2 — Candidate model comparison
+
+Sixteen specified model configurations were evaluated with five-fold
+stratified cross-validation on the training partition. `model_comparison.csv`
+contains the mean and sample standard deviation for F1 and ROC AUC, the
+two-standard-deviation AUC interval, accuracy, training accuracy, and mean
+fit time for every candidate.
+
+| Model | CV F1 mean | CV AUC mean | CV AUC SD | CV accuracy | Train accuracy |
+|---|---:|---:|---:|---:|---:|
+| Logistic regression | 0.545 | 0.878 | 0.028 | 0.898 | 0.902 |
+| Gradient boosting, learning rate 0.1 | 0.517 | 0.870 | 0.023 | 0.894 | 0.944 |
+| Random forest, 100 trees | 0.472 | 0.851 | 0.038 | 0.891 | 1.000 |
+
+Logistic regression has the strongest mean cross-validated F1 and AUC in this
+run, with a small training-to-validation accuracy gap. The unrestricted
+decision trees reach 1.000 training accuracy while their cross-validated
+accuracy is about 0.84, evidence of overfitting. The 100-tree forest also
+nearly memorizes training rows without surpassing logistic regression's
+validation scores. I use logistic regression as the baseline for the
+imbalance and threshold comparisons.
+
+### D-3 — Class-imbalance strategies
+
+All three logistic models use the same train/test split. SMOTE is applied only
+to the imputed and scaled training data; it produces **3,290 rows**, including
+**1,645 churners**.
+
+| Strategy | Accuracy | Precision | Recall | F1 | Test ROC AUC |
+|---|---:|---:|---:|---:|---:|
+| No balancing | 0.885 | 0.657 | 0.348 | 0.455 | 0.860 |
+| Balanced class weights | 0.791 | 0.373 | 0.758 | 0.500 | 0.860 |
+| SMOTE | 0.793 | 0.374 | 0.742 | 0.497 | 0.857 |
+
+Balancing substantially increases churn recall and F1, at the cost of more
+false positives and lower accuracy. Class weights narrowly produce the best
+F1 here; the unbalanced model is more precise but misses more than half of
+the churners at the default 0.50 threshold.
+
+### D-4 — Contact threshold and retention economics
+
+The tested thresholds range from **0.10 to 0.70** in increments of **0.05**.
+The net-value calculation assumes a 35% retention success rate, INR 4,800
+value per retained subscriber, and INR 500 contact cost:
+
+`net value = TP x 0.35 x INR 4,800 - (TP + FP) x contact cost`
+
+The net-value maximum is threshold **0.30**: **37 TP**, **33 FP**, **29 FN**,
+F1 **0.544**, and net value **INR 27,160**. The F1-maximizing threshold is
+**0.25** (F1 **0.544**), with net value **INR 26,700**; the small F1 advantage
+does not offset the slightly lower value under the stated economics. When
+contact cost doubles to INR 1,000, the best tested threshold rises to **0.70**
+with net value **INR 8,880**, reflecting the preference for fewer contacts.
+The complete 13-threshold comparison and selected thresholds are saved in
+`outputs/threshold_table.csv` and `outputs/chosen_threshold.json`.
+
+### D-5 — Out-of-fold scores and operational interpretation
+
+Five-fold out-of-fold predictions cover all **2,388 subscribers** and have
+ROC AUC **0.873**. At the selected 0.30 threshold, the output groups
+subscribers into **352 High**, **260 Medium**, and **1,776 Low** risk rows.
+Observed churn rates are **56.25%**, **19.23%**, and **4.67%**, respectively.
+This separation can help prioritize retention outreach, but it does not
+guarantee that an offer will prevent churn.
+
+The fitted standardized logistic model's largest positive coefficients are
+monthly charges (**+0.895**) and ticket count (**+0.612**); its largest
+negative coefficients are usage change (**-0.940**) and the two-year contract
+indicator (**-0.559**). These are associations in this dataset, not causal
+effects. The coefficient table is `outputs/lr_coefficients.csv`;
+`outputs/churn_scores.csv` contains the subscriber ID, out-of-fold churn
+probability, and risk band in the original feature-table order.
