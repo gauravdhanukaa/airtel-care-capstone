@@ -403,3 +403,132 @@ The feature-table deliverable is **2,388 rows × 15 columns**, uniquely keyed
 and sorted by `subscriber_id`. The two ticket counts remain NULL when no
 matching ticket exists; this preserves the Part D cleaning decision instead
 of silently replacing missing values in Part B.
+
+## Part C — Statistical evidence
+
+Part C uses the **3,492 closed tickets** (non-empty `resolution_hours`) from
+Part A's cleaned ticket table, except where an analysis uses the agent file
+or a sample of tickets. Run the statistics and chart checks from the repository
+root:
+
+```powershell
+python part_c_stats.py
+python -m pytest -q tests/test_charts.py
+```
+
+The statistical reports are written under `outputs/`. The chart tests' output
+is saved as `outputs/pytest_charts.txt`; the four tests pass. `pytest.ini`
+contains only `[pytest]` and `pythonpath = .`, and the chart functions return
+Agg figures without saving rendered image files.
+`part_c_stats.py` generates `descriptives.csv`, `outliers.csv`,
+`sampling.csv`, `clt.json`, `hypothesis_tests.csv`,
+`confidence_intervals.csv`, and `error_rates.csv`.
+
+### C-1 — Descriptive evidence, sampling, and tests
+
+The closed-ticket resolution summary is:
+
+| Metric | Value |
+|---|---:|
+| n | 3,492 |
+| Mean | 26.0651 hours |
+| Median | 21.90 hours |
+| Sample standard deviation | 16.7070 hours |
+| Population standard deviation | 16.7046 hours |
+| Pandas skew | 2.0574 |
+| Q1 | 14.90 hours |
+| Q3 | 32.90 hours |
+
+The mean exceeding the median and the positive skew indicate a long tail of
+slow resolutions; the average alone does not describe a typical ticket.
+
+| Sampling method | n | Absolute mean error (hours) | City TVD |
+|---|---:|---:|---:|
+| SRS | 400 | 0.4896 | 0.0632 |
+| Stratified by city | 399 | 1.3555 | 0.0024 |
+| Convenience (first 400 by city and ticket ID) | 400 | 2.9361 | 0.8276 |
+
+Stratification closely reproduces the city mix, while convenience sampling
+has a large city-mix error. In this run SRS happens to estimate the overall
+mean more closely than the stratified sample; the two measures assess
+different kinds of representativeness.
+
+The CLT simulation produced an empirical standard deviation of sample means
+of **2.4345 hours**, versus a theoretical standard error of **2.3624 hours**
+(ratio **1.0305**). The mean-distribution skew was **0.5184**, closer to zero
+than the population skew of **2.0574**.
+
+#### Hypothesis tests and care-manager interpretation
+
+| Test | H0 and H1 | Why this test | Result |
+|---|---|---|---|
+| T1 | H0: closed-ticket mean = 24 h; H1: it differs from 24 h | One sample mean against a fixed benchmark | t=7.30, df=3491, p=3.44e-13; reject H0 |
+| T2 | H0: weekday mean = weekend mean; H1: they differ | Two independent ticket groups; the specified two-sample t statistic and df are used | t=-1.34, df=3490, p=0.1799; fail to reject H0 |
+| T3 | H0: mean paired (before − after) agent difference = 0; H1: it differs from 0 | The same 30 agents are measured before and after, so observations are paired | t=4.82, df=29, p=4.19e-5; reject H0 |
+| T4 | H0: all four metro-city means are equal; H1: at least one differs | One continuous outcome across more than two independent city groups | F=12.38, between-groups df=3, p=4.96e-8; reject H0 |
+| T5 | H0: channel mix is independent of metro city; H1: they are associated | Both variables are categorical, so a chi-square test uses the city-by-channel count table | chi-square=42.39, df=6, p=1.54e-7; reject H0 |
+
+Plain-language conclusions for care managers:
+
+- **T1:** Closed tickets average **26.07 hours**, significantly above the
+  24-hour reference.
+- **T2:** The analysis does not provide enough evidence that weekday and
+  weekend tickets have different average resolution times.
+- **T3:** The agents' after-period hours were lower by an average of
+  **2.47 hours** than their before-period hours.
+- **T4:** At least one of the four metro cities has a different mean
+  resolution time from the others.
+- **T5:** The support-channel mix differs across the four metro cities.
+
+These results describe observed data and do not, by themselves, establish
+causes.
+
+The 95% t-intervals for mean closed-ticket resolution are:
+
+| City | n | Mean (hours) | 95% CI (hours) |
+|---|---:|---:|---:|
+| Bengaluru | 602 | 23.55 | 22.35–24.74 |
+| Delhi | 651 | 25.84 | 24.49–27.20 |
+| Hyderabad | 397 | 30.12 | 28.19–32.06 |
+| Mumbai | 571 | 25.83 | 24.57–27.10 |
+
+### C-2 — Error-rate and power trade-off
+
+| Tickets per study | Type I error (true mean 24 h) | Power (true mean 28 h) |
+|---:|---:|---:|
+| 40 | 0.0685 (6.85%) | 0.2600 (26.00%) |
+| 160 | 0.0555 (5.55%) | 0.8915 (89.15%) |
+
+Reviewing 160 instead of 40 tickets costs **120 additional tickets per
+study** (or 240,000 additional reviews across the 2,000 simulated studies).
+That extra review effort substantially improves power for detecting a
+four-hour increase in the true mean, while the measured Type I rate moves
+closer to 5%.
+
+### C-3 — Chart messages and audience
+
+| Chart | Audience | Message stated by the chart | Why this chart fits |
+|---|---|---|---|
+| Metro-city bar chart | Care managers comparing service locations | Hyderabad has the highest metro mean at **30.12 hours** | Bars make comparisons among four discrete city means direct; the y-axis starts at zero |
+| Resolution histogram | Ticket operations leads | The closed-ticket median is **21.90 hours** across **3,492** tickets, with a long right tail | A histogram shows the shape, concentration, and tail of a continuous measure |
+| Feature-correlation heatmap | Retention analytics/modeling team | `retention_offer_declined` and `churned` have the strongest numeric association (**r=0.82**) | A heatmap lets analysts scan many pairwise numeric associations together; correlation is not causation |
+
+All three chart titles include a numeric finding. The bar chart has no legend,
+the histogram uses more than five bins, and each test closes its figure.
+
+### C-4 — Outlier-review trade-off
+
+| Rule | Slow-ticket count |
+|---|---:|
+| IQR, k=1.0 | 254 |
+| IQR, k=1.5 | 160 |
+| IQR, k=3.0 | 34 |
+| Absolute population z-score > 3 | 64 |
+
+I recommend **IQR k=1.5** for routine manual review: it flags 160 tickets
+(about 4.58% of closed tickets) and is less sensitive to this right-skewed
+distribution than a z-score rule. The looser k=1.0 rule adds 94 reviews; the
+stricter k=3.0 rule sends 126 fewer tickets than k=1.5 and may miss moderately
+slow cases. No observations fall below the IQR lower fences. The z-score rule
+flags 64 tickets, but its mean-and-standard-deviation basis is less robust to
+the long right tail.

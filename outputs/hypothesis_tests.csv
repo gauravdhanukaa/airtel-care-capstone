@@ -1,0 +1,6 @@
+test_id,description,statistic,df,p_value,decision
+T1,One-sample test: closed-ticket mean resolution time equals 24 hours,7.304176284104493,3491,3.4391931805542524e-13,reject_H0
+T2,Two-sample test: weekday and weekend mean resolution times are equal,-1.3413185632874682,3490,0.17990432259572067,fail_to_reject_H0
+T3,Paired test: mean agent hours_before minus hours_after equals zero,4.818961631162931,29,4.194968268798847e-05,reject_H0
+T4,One-way ANOVA: metro-city mean resolution times are equal,12.381246932660217,3,4.9639262232253783e-08,reject_H0
+T5,Chi-square test: metro-city channel mix is independent of city,42.39083903174848,6,1.53930138850566e-07,reject_H0
