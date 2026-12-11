@@ -1,5 +1,18 @@
 # Airtel Care and Retention Desk
 
+## Highlight
+Capstone project that aims to reduce subscriber churn and speed up support, built on synthetic data (about 2,450 raw subscriber rows, plus tickets and usage). Five parts:
+
+Cleaning: removes duplicates, imputes missing values, flags billing mismatches and bad dates
+SQL: SQLite queries using joins, CTEs, and window functions, plus a 15-column subscriber feature table
+Statistics: hypothesis tests, confidence intervals, and power analysis on resolution times
+Churn model: logistic regression, gradient boosting, and random forest compared with cross-validation; logistic regression best (CV AUC 0.878)
+Care assistant: grounded retrieval over help articles, guard rails, a Streamlit console, and a priority queue
+
+Result: a risk-aware ticket queue had 60.87% churn among its 23 subscribers, versus 12.00% for urgency-only.
+
+Tools: Python, pandas, SQLite, DuckDB, scikit-learn, SMOTE, Streamlit, pytest.
+
 ## How to run
 
 Run these commands from the repository root, in order, after installing the
